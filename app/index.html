@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<title>Ct Jonathan Willian</title>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<h2>Login</h2>
+<div id="loginDiv">
+  <input type="text" id="loginUser" placeholder="Usuário">
+  <input type="password" id="loginPass" placeholder="Senha">
+  <button onclick="login()">Entrar</button>
+  <button onclick="showStudentScreen()">Sou Aluno</button>
+</div>
+
+<!-- Tela Admin -->
+<div id="adminDiv" class="hidden">
+  <h2>Administração</h2>
+  <h3>Cadastrar Professores</h3>
+  <input type="text" id="profName" placeholder="Nome do Professor">
+  <button onclick="addProfessor()">Adicionar</button>
+  <ul id="profList"></ul>
+
+  <h3>Liberação de Horários</h3>
+  <input type="date" id="classDate">
+  <input type="time" id="classTime">
+  <select id="profSelect"></select>
+  <button onclick="addSchedule()">Liberar Horário</button>
+
+  <h3>Ver Agendamentos</h3>
+  <input type="date" id="filterDate">
+  <button onclick="filterSchedule()">Filtrar</button>
+  <div id="scheduleCards"></div>
+  <button onclick="logout()">Sair</button>
+</div>
+
+<!-- Tela Aluno -->
+<div id="studentDiv" class="hidden">
+  <h2>Agendamento de Aula</h2>
+  <input type="text" id="studentName" placeholder="Seu nome" required>
+  <input type="date" id="studentDate">
+  <button onclick="viewAvailable()">Ver horários disponíveis</button>
+  <div id="availableCards"></div>
+  <button onclick="logout()">Sair</button>
+</div>
+
+<script>
+// --- Configuração Firebase ---
+const firebaseConfig = {
+  apiKey: "AIzaSyChDUrxLAk5AILhSUw3BqEOhbvljMnMY1o",
+  authDomain: "ctjhonathanwillian.firebaseapp.com",
+  databaseURL: "https://ctjhonathanwillian-default-rtdb.firebaseio.com",
+  projectId: "ctjhonathanwillian",
+  storageBucket: "ctjhonathanwillian.firebasestorage.app",
+  messagingSenderId: "115392133594",
+  appId: "1:115392133594:web:f1444bd04028ce04b6a8e3",
+  measurementId: "G-LFWC38BK42"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+// --- Limite de vagas ---
+const MAX_VAGAS = 2;
+
+// --- Login ---
+function login(){
+  const user = document.getElementById("loginUser").value;
+  const pass = document.getElementById("loginPass").value;
+  if(user==="admin" && pass==="admin"){
+    document.getElementById("loginDiv").classList.add("hidden");
+    document.getElementById("adminDiv").classList.remove("hidden");
+    loadProfessors().then(()=> loadSchedules());
+  } else { 
+    alert("Login inválido!"); 
+  }
+}
+
+function logout(){
+  document.getElementById("adminDiv").classList.add("hidden");
+  document.getElementById("studentDiv").classList.add("hidden");
+  document.getElementById("loginDiv").classList.remove("hidden");
+}
+
+// --- Professores ---
+function addProfessor(){
+  const name = document.getElementById("profName").value.trim();
+  if(!name) return;
+  db.collection("professores").add({nome:name}).then(()=>{
+    document.getElementById("profName").value="";
+    loadProfessors();
+  });
+}
+
+function excluirProfessor(id){
+  if(confirm("Tem certeza que deseja excluir este professor?")){
+    db.collection("professores").doc(id).delete().then(()=>{
+      alert("Professor excluído!");
+      loadProfessors();
+    });
+  }
+}
+
+function loadProfessors(){
+  return db.collection("professores").get().then(snapshot=>{
+    const list = document.getElementById("profList");
+    const select = document.getElementById("profSelect");
+    list.innerHTML = "";
+    select.innerHTML = "";
+    snapshot.forEach(doc=>{
+      const p = doc.data().nome;
+      const li = document.createElement("li"); 
+      li.textContent = p+" ";
+      const delBtn = document.createElement("button");
+      delBtn.textContent = "Excluir";
+      delBtn.onclick = ()=>excluirProfessor(doc.id);
+      li.appendChild(delBtn);
+      list.appendChild(li);
+
+      const option = document.createElement("option"); 
+      option.value = p; 
+      option.text = p; 
+      select.appendChild(option);
+    });
+  });
+}
+
+// --- Horários ---
+function addSchedule(){
+  const date = document.getElementById("classDate").value;
+  const time = document.getElementById("classTime").value;
+  const prof = document.getElementById("profSelect").value;
+  if(!date || !time || !prof) return;
+  db.collection("horarios").add({
+    date,
+    hora: time,
+    professor: prof,
+    alunos: []
+  }).then(()=> loadSchedules());
+}
+
+function excluirAgendamento(id){
+  if(confirm("Tem certeza que deseja excluir este agendamento?")){
+    db.collection("horarios").doc(id).delete().then(()=>{
+      alert("Agendamento excluído!");
+      loadSchedules();
+    });
+  }
+}
+
+function loadSchedules(filter=""){
+  const container = document.getElementById("scheduleCards"); 
+  container.innerHTML = "";
+  let query = db.collection("horarios");
+  if(filter) query = query.where("date","==",filter);
+  query.get().then(snapshot=>{
+    snapshot.forEach(doc=>{
+      const d = doc.data();
+      if(!d.alunos) d.alunos = [];
+      const card = document.createElement("div"); 
+      card.className = "card";
+      const delBtn = document.createElement("button");
+      delBtn.textContent = "Excluir";
+      delBtn.onclick = ()=>excluirAgendamento(doc.id);
+
+      const vagasRestantes = MAX_VAGAS - d.alunos.length;
+
+      card.innerHTML = `
+        <span>${d.date} ${d.hora}</span>
+        <span>${d.professor}</span>
+        <span>Alunos: ${d.alunos.length > 0 ? d.alunos.join(", ") : "Nenhum"}</span>
+        <span>Vagas restantes: ${vagasRestantes}</span>
+      `;
+      card.appendChild(delBtn);
+      container.appendChild(card);
+    });
+  });
+}
+
+function filterSchedule(){
+  const filter = document.getElementById("filterDate").value;
+  loadSchedules(filter);
+}
+
+// --- Tela Aluno ---
+function showStudentScreen(){
+  document.getElementById("loginDiv").classList.add("hidden");
+  document.getElementById("studentDiv").classList.remove("hidden");
+}
+
+function viewAvailable(){
+  const date = document.getElementById("studentDate").value;
+  if(!date){
+    alert("Selecione uma data!");
+    return;
+  }
+
+  const nameInput = document.getElementById("studentName");
+  const name = nameInput.value.trim();
+  if(name === ""){
+    alert("Digite seu nome!");
+    return;
+  }
+
+  const container = document.getElementById("availableCards");
+  container.innerHTML = "";
+
+  db.collection("horarios").where("date", "==", date).get().then(snapshot => {
+    snapshot.forEach(doc => {
+      const d = doc.data();
+      if(!d.alunos) d.alunos = [];
+      const vagasRestantes = MAX_VAGAS - d.alunos.length;
+      if(vagasRestantes <= 0) return;
+
+      const card = document.createElement("div");
+      card.className = "card";
+
+      const btn = document.createElement("button");
+      btn.className = "available-btn";
+      btn.textContent = "Agendar";
+      btn.disabled = vagasRestantes <= 0;
+
+      btn.onclick = () => {
+        const aluno = document.getElementById("studentName").value.trim();
+        if(aluno === ""){
+          alert("Digite seu nome!");
+          return;
+        }
+        if(d.alunos.length >= MAX_VAGAS){
+          alert("Este horário já está cheio!");
+          return;
+        }
+        db.collection("horarios").doc(doc.id).update({
+          alunos: firebase.firestore.FieldValue.arrayUnion(aluno)
+        }).then(()=>{
+          alert("Aula agendada!");
+          viewAvailable();
+        });
+      };
+
+      card.innerHTML = `
+        <span>${d.hora}</span>
+        <span>${d.professor}</span>
+        <span>Vagas restantes: ${vagasRestantes}</span>
+      `;
+      card.appendChild(btn);
+      container.appendChild(card);
+    });
+  });
+}
+</script>
+</body>
+</html>
